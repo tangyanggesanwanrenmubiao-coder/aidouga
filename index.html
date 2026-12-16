@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>無料AI動画生成(Hugging Face)</title>
+<style>
+body{margin:0;background:#0d1117;color:#fff;font-family:sans-serif;padding:16px;text-align:center}
+h1{font-size:20px}
+textarea,select,input{width:100%;max-width:460px;padding:10px;border-radius:10px;border:0;margin:6px 0;font-size:16px;box-sizing:border-box}
+label{display:block;font-size:14px;margin:6px}
+button,a.dl{display:inline-block;padding:12px 22px;border:0;border-radius:10px;background:#ff9d00;color:#111;font-weight:bold;font-size:16px;margin:6px;cursor:pointer;text-decoration:none}
+button:disabled{opacity:.5}
+video{width:100%;max-width:460px;border-radius:12px;background:#000;margin:12px auto;display:block}
+pre{text-align:left;max-width:460px;margin:12px auto;background:#000;color:#9f9;padding:10px;border-radius:10px;font-size:12px;white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto}
+small{opacity:.7}
+details{max-width:460px;margin:8px auto;text-align:left}
+</style>
+</head>
+<body>
+<h1>🎬 無料AI動画生成</h1>
+<small>Hugging Face の無料Spaceで本物のAI動画を作ります(キー不要)</small><br>
+
+<textarea id="prompt" rows="4" placeholder="例: 夕焼けの海辺を歩く猫、アニメ風、カメラがゆっくり寄る">夕焼けの海辺を歩く猫、アニメ風、カメラがゆっくり寄る</textarea><br>
+
+<select id="size">
+  <option value="512,512">正方形 512×512(速い)</option>
+  <option value="768,512">横長 768×512</option>
+  <option value="512,768">縦長 512×768</option>
+</select><br>
+<select id="dur">
+  <option value="2">2秒(無料枠の消費が少ない)</option>
+  <option value="3">3秒</option>
+  <option value="5">5秒(枠を多く使う)</option>
+</select><br>
+<label><input type="checkbox" id="tr" checked style="width:auto"> 日本語を英語に自動翻訳する</label>
+
+<details>
+<summary>詳細設定</summary>
+<input id="space" value="Lightricks/ltx-video-distilled" placeholder="Space名">
+<small>別の無料Spaceに変えたいときだけ変更してください。</small>
+</details>
+
+<button id="go">✨ 動画を生成</button>
+<div><small id="status">準備OK</small></div>
+<div id="result"></div>
+<pre id="log"></pre>
+
+<script type="module">
+import {Client} from "https://cdn.jsdelivr.net/npm/@gradio/client/dist/index.min.js";
+const $=id=>document.getElementById(id);
+const log=(...a)=>{$('log').textContent+=a.map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' ')+'\n';$('log').scrollTop=1e9};
+
+async function toEnglish(t){
+  if(!/[^\x00-\x7F]/.test(t))return t;
+  try{
+    const ac=new AbortController();const to=setTimeout(()=>ac.abort(),15000);
+    const q='Translate into English as a vivid, detailed video generation prompt. Output only the English prompt: '+t;
+    const r=await fetch('https://text.pollinations.ai/'+encodeURIComponent(q)+'?model=openai',{signal:ac.signal});
+    clearTimeout(to);
+    const s=(await r.text()).trim();
+    if(s&&s.length<700)return s;
+  }catch(e){log('翻訳できなかったので、そのまま送ります')}
+  return t;
+}
+
+function pickEndpoint(api){
+  const eps=api.named_endpoints||{};
+  const keys=Object.keys(eps);
+  log('見つかったAPI: '+keys.join(', '));
+  const k=keys.find(x=>/text.?to.?video/i.test(x))
+        ||keys.find(x=>(eps[x].parameters||[]).some(p=>/prompt/i.test(p.parameter_name||p.label||'')))
+        ||keys[0];
+  return k?[k,eps[k]]:null;
+}
+
+function buildPayload(ep,prompt,w,h,dur){
+  const out={};
+  for(const p of (ep.parameters||[])){
+    const name=p.parameter_name||p.label;
+    if(!name)continue;
+    if(/negative/i.test(name)){out[name]=p.parameter_has_default?p.parameter_default:'worst quality, blurry, distorted';continue}
+    if(/prompt/i.test(name)){out[name]=prompt;continue}
+    if(/^(width)$/i.test(name)){out[name]=w;continue}
+    if(/^(height)$/i.test(name)){out[name]=h;continue}
+    if(/duration|seconds|length/i.test(name)&&!/auto/i.test(name)){out[name]=dur;continue}
+    if(/^seed$/i.test(name)){out[name]=Math.floor(Math.random()*1e6);continue}
+    if(/random.?seed/i.test(name)){out[name]=true;continue}
+    out[name]=p.parameter_has_default?p.parameter_default:null;
+  }
+  return out;
+}
+
+function findVideoUrl(o){
+  if(!o)return null;
+  if(typeof o==='string')return /^https?:\/\/\S+/.test(o)&&/(\.mp4|\.webm|\/file=)/i.test(o)?o:null;
+  if(Array.isArray(o)){for(const v of o){const r=findVideoUrl(v);if(r)return r}return null}
+  if(typeof o==='object'){
+    if(typeof o.url==='string'&&/^https?:/.test(o.url))return o.url;
+    for(const k in o){const r=findVideoUrl(o[k]);if(r)return r}
+  }
+  return null;
+}
+
+$('go').onclick=async()=>{
+  $('go').disabled=true;$('result').innerHTML='';$('log').textContent='';
+  try{
+    let prompt=$('prompt').value.trim();
+    if(!prompt)throw new Error('文章を入れてください');
+    if($('tr').checked){$('status').textContent='英語に翻訳中…';prompt=await toEnglish(prompt)}
+    log('送るプロンプト: '+prompt);
+    const [w,h]=$('size').value.split(',').map(Number),dur=+$('dur').value;
+
+    $('status').textContent='無料GPUのSpaceに接続中…';
+    const app=await Client.connect($('space').value.trim());
+    const api=await app.view_api();
+    const found=pickEndpoint(api);
+    if(!found)throw new Error('このSpaceから使えるAPIが見つかりません');
+    const [epName,ep]=found;
+    const payload=buildPayload(ep,prompt,w,h,dur);
+    log('使うAPI: '+epName);log('パラメータ: ',payload);
+
+    $('status').textContent='順番待ち中…(混んでいると数分かかります)';
+    let result=null;
+    const job=app.submit(epName,payload);
+    for await(const m of job){
+      if(m.type==='status'){
+        if(m.stage==='error')throw new Error(m.message||'Space側でエラーが出ました');
+        if(m.stage==='pending'||m.queue){
+          $('status').textContent='順番待ち中… 待ち順: '+(m.position??'?')+(m.eta?' / 目安 '+Math.round(m.eta)+'秒':'');
+        }else if(m.stage==='generating'){
+          $('status').textContent='AIが動画を生成中…(30秒〜数分)';
+        }
+      }else if(m.type==='data'){result=m.data}
+    }
+    const url=findVideoUrl(result);
+    if(!url){log('結果: ',result);throw new Error('動画のURLが見つかりませんでした')}
+    $('result').innerHTML=`<video src="${url}" controls autoplay loop playsinline></video><button id="dlb">⬇ ダウンロード</button><br><a class="dl" href="${url}" target="_blank" rel="noopener">新しいタブで開く</a>`;
+    $('dlb').onclick=async()=>{
+      try{
+        const b=await (await fetch(url)).blob();
+        const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='ai-video.mp4';a.click();
+      }catch(e){window.open(url,'_blank')}
+    };
+    $('status').textContent='完成!';
+  }catch(e){
+    const msg=String(e.message||e);
+    $('status').textContent='エラー: '+msg;
+    log('エラー: '+msg);
+    if(/quota|GPU|exceeded|limit/i.test(msg))log('※ 無料GPUの1日の枠を使い切った可能性があります。時間をおいて再試行してください。');
+  }
+  $('go').disabled=false;
+};
+</script>
+</body>
+</html>
