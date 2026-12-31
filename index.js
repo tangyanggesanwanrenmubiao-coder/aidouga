@@ -14,6 +14,15 @@ const MAX_DISCORD_UPLOAD = 8 * 1024 * 1024;
 
 const commands = [
   new SlashCommandBuilder()
+    .setName("generate")
+    .setDescription("文章からAI動画を生成")
+    .addStringOption(o => o.setName("prompt").setDescription("作りたい動画の内容").setRequired(true).setMaxLength(1200)),
+  new SlashCommandBuilder()
+    .setName("animate")
+    .setDescription("写真からAI動画を生成")
+    .addAttachmentOption(o => o.setName("photo").setDescription("動かしたい写真").setRequired(true))
+    .addStringOption(o => o.setName("prompt").setDescription("写真に付けたい動き").setRequired(true).setMaxLength(800)),
+  new SlashCommandBuilder()
     .setName("video")
     .setDescription("文章からAI動画を生成")
     .addStringOption(o => o.setName("prompt").setDescription("作りたい動画の内容").setRequired(true).setMaxLength(1200)),
@@ -79,7 +88,7 @@ client.on(Events.InteractionCreate, async interaction => {
   if (interaction.commandName === "help") {
     return interaction.reply({
       ephemeral: true,
-      content: "**AI動画Botの使い方**\n/video prompt:作りたい動画 — 文章から動画\n/image photo:写真 prompt:動き — 写真から動画\n/status — Botと接続状態\n\n動画エンジン: Pollinations AI。利用枠・料金はアカウントと選択モデルによって異なります。"
+      content: "**AI動画Botの使い方**\n/generate prompt:作りたい動画 — 文章から動画\n/animate photo:写真 prompt:動き — 写真から動画\n/video と /image も旧コマンドとして使えます。\n/status — Botと生成エンジンの状態\n\n動画エンジン: Pollinations AI。生成には利用可能な残高が必要な場合があります。"
     });
   }
 
@@ -94,8 +103,8 @@ client.on(Events.InteractionCreate, async interaction => {
     });
   }
 
-  if (interaction.commandName === "video" || interaction.commandName === "image") {
-    const isImage = interaction.commandName === "image";
+  if (["generate", "video", "animate", "image"].includes(interaction.commandName)) {
+    const isImage = ["animate", "image"].includes(interaction.commandName);
     const prompt = interaction.options.getString("prompt", true);
     let imageUrl = null;
 
