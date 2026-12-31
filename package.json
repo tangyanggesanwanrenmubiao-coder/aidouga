@@ -1,16 +1,10 @@
 {
-  "name": "discord-free-video-explainer-bot",
-  "version": "1.0.0",
+  "name": "discord-local-ai-video-bot",
+  "version": "2.0.0",
   "private": true,
-  "description": "Discord bot that creates narrated video explainers with Scrimba's free API allowance.",
+  "description": "Discord bot for a self-hosted open-source AI video server.",
   "main": "index.js",
-  "scripts": {
-    "start": "node index.js"
-  },
-  "engines": {
-    "node": ">=20"
-  },
-  "dependencies": {
-    "discord.js": "^14.22.1"
-  }
+  "scripts": { "start": "node index.js" },
+  "engines": { "node": ">=20" },
+  "dependencies": { "discord.js": "^14.22.1" }
 }
