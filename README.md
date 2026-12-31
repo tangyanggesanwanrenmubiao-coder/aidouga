@@ -1,19 +1,19 @@
-# Discord AI Video Bot
+# Discord AI Video Bot (self-hosted model)
 
-Discord slash-command bot using the Scrimba Explain API.
+This bot is designed to call a GPU server running an open-source video model locally. It does not use a third-party AI video generation API or vendor API key.
 
 ## Commands
-- `/video prompt:<text>` — creates a narrated explainer page and returns its link.
-- `/help` — usage and free-plan notes.
-- `/status` — bot status.
+- /video prompt:... — text-to-video
+- /image photo:... prompt:... — image-to-video
+- /status — connection status
+- /help — usage
 
-## Environment variables
-- `DISCORD_TOKEN` — bot token from Discord Developer Portal.
-- `SCRIMBA_API_KEY` — API key from Scrimba account settings.
-- `DISCORD_CLIENT_ID` — optional; defaults to the application ID supplied when this bot was created.
+## Render environment variables
+- DISCORD_TOKEN — Discord bot token (keep it secret)
+- DISCORD_CLIENT_ID — optional; defaults to this app's ID
+- AI_SERVER_URL — URL of your own GPU inference server; leave unset until that server is deployed
 
-## Important free-plan limits
-Scrimba's free account has five explainers total (not five per month). Free explainers include a watermark; MP4 download is a Pro feature. This bot returns the explainer page URL, not an MP4 attachment.
+## Important
+The Discord bot is only the interface. Actual video generation requires a separate GPU machine and locally installed open-source model/workflow. Render's web service does not provide the GPU needed for model inference. The bot reports the AI server as disconnected until AI_SERVER_URL is configured.
 
-## Run
-`npm install && npm start`
+The bot-to-GPU-server HTTP connection is private infrastructure communication, not a third-party AI generation API. No Scrimba API key is used.
