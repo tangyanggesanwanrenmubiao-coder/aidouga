@@ -91,7 +91,13 @@ async function waitForVideo(projectId) {
 
 async function generate({ prompt, imageUrl, interaction }) {
   const tool = imageUrl ? "image-to-video" : "text-to-video";
-  const [balance, cost] = await Promise.all([getBalance(), estimate(tool)]);
+  const account = await api("/v1/account");
+  const balance = Number(account.credits);
+  if (!Number.isFinite(balance)) throw new Error("残りクレジットを確認できませんでした。");
+  if (account.auto_reload?.status === "active" || account.auto_reload?.status === "auto_reload_pending") {
+    throw new Error("自動チャージが有効、または処理中のため生成を停止しました。保護者の方とMagic Hourの設定を確認してください。");
+  }
+  const cost = await estimate(tool);
   if (balance < cost) {
     throw new Error("無料クレジットが足りません。必要: " + cost + " / 残り: " + balance + "。有料購入や自動チャージはせず、ここで停止しました。");
   }
@@ -107,6 +113,7 @@ async function generate({ prompt, imageUrl, interaction }) {
     style: { prompt },
   };
   if (imageUrl) body.assets = { image_file_path: imageUrl };
+  else body.aspect_ratio = "16:9";
 
   const created = await api(imageUrl ? "/v1/image-to-video" : "/v1/text-to-video", {
     method: "POST",
