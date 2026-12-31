@@ -2,7 +2,7 @@ const { Client, GatewayIntentBits, REST, Routes, SlashCommandBuilder, Events, At
 const http = require("node:http");
 
 const TOKEN = process.env.DISCORD_TOKEN;
-const CLIENT_ID = process.env.DISCORD_CLIENT_ID || "1588040044650954844";
+const CLIENT_ID = process.env.DISCORD_CLIENT_ID || "1588155182326358127";
 const POLLINATIONS_API_KEY = process.env.POLLINATIONS_API_KEY;
 const POLLINATIONS_ALLOW_GENERATION = process.env.POLLINATIONS_ALLOW_GENERATION === "true";
 const PORT = Number(process.env.PORT || 10000);
@@ -32,6 +32,7 @@ const commands = [
     .addAttachmentOption(o => o.setName("photo").setDescription("動かしたい写真").setRequired(true))
     .addStringOption(o => o.setName("prompt").setDescription("写真に付けたい動き").setRequired(true).setMaxLength(800)),
   new SlashCommandBuilder().setName("status").setDescription("Botと動画生成の状態を確認"),
+  new SlashCommandBuilder().setName("ping").setDescription("Botの応答速度を確認"),
   new SlashCommandBuilder().setName("help").setDescription("使い方"),
 ].map(c => c.toJSON());
 
@@ -90,6 +91,10 @@ client.on(Events.InteractionCreate, async interaction => {
       ephemeral: true,
       content: "**AI動画Botの使い方**\n/generate prompt:作りたい動画 — 文章から動画\n/animate photo:写真 prompt:動き — 写真から動画\n/video と /image も旧コマンドとして使えます。\n/status — Botと生成エンジンの状態\n\n動画エンジン: Pollinations AI。生成には利用可能な残高が必要な場合があります。"
     });
+  }
+
+  if (interaction.commandName === "ping") {
+    return interaction.reply({ ephemeral: true, content: "🏓 Pong! 応答速度: " + client.ws.ping + "ms" });
   }
 
   if (interaction.commandName === "status") {
