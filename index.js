@@ -3,13 +3,13 @@ const http = require("node:http");
 
 const TOKEN = process.env.DISCORD_TOKEN;
 const CLIENT_ID = process.env.DISCORD_CLIENT_ID || "1588040044650954844";
-const AGNES_API_KEY = process.env.AGNES_API_KEY;
-const AGNES_ALLOW_GENERATION = process.env.AGNES_ALLOW_GENERATION === "true";
+const POLLINATIONS_API_KEY = process.env.POLLINATIONS_API_KEY;
+const POLLINATIONS_ALLOW_GENERATION = process.env.POLLINATIONS_ALLOW_GENERATION === "true";
 const PORT = Number(process.env.PORT || 10000);
 
-const API_BASE = "https://apihub.agnes-ai.com";
-const MODEL = "agnes-video-2.5-flash";
-const DURATION_SECONDS = "5";
+const API_BASE = "https://gen.pollinations.ai";
+const MODEL = process.env.POLLINATIONS_VIDEO_MODEL || "google/veo-3.1-fast";
+const DURATION_SECONDS = 4;
 const MAX_DISCORD_UPLOAD = 8 * 1024 * 1024;
 
 const commands = [
@@ -29,85 +29,48 @@ const commands = [
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 client.once(Events.ClientReady, c => console.log("Logged in as " + c.user.tag));
 
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function generateVideo({ prompt, imageUrl, interaction }) {
+  if (!POLLINATIONS_API_KEY) {
+    throw new Error("PollinationsのAPIキーがまだ設定されていません。");
+  }
+  if (!POLLINATIONS_ALLOW_GENERATION) {
+    throw new Error("生成は停止中です。Pollinationsの料金・無料枠・利用条件を保護者の方と確認してから有効化してください。");
+  }
 
-async function api(path, options = {}) {
-  if (!AGNES_API_KEY) throw new Error("Agnes AIのAPIキーがまだ設定されていません。");
-  const response = await fetch(API_BASE + path, {
-    ...options,
-    headers: {
-      Authorization: "Bearer " + AGNES_API_KEY,
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...(options.headers || {}),
-    },
-    signal: AbortSignal.timeout(60000),
+  const url = new URL(API_BASE + "/video/" + encodeURIComponent(prompt));
+  url.searchParams.set("model", MODEL);
+  url.searchParams.set("duration", String(DURATION_SECONDS));
+  url.searchParams.set("aspectRatio", "16:9");
+  url.searchParams.set("safe", "true");
+  if (imageUrl) url.searchParams.set("image", imageUrl);
+
+  await interaction.editReply("🎬 Pollinations AIで動画を生成中です。完了まで数分かかる場合があります…");
+
+  const response = await fetch(url, {
+    headers: { Authorization: "Bearer " + POLLINATIONS_API_KEY },
+    signal: AbortSignal.timeout(600000),
   });
-  const raw = await response.text();
-  let data;
-  try { data = JSON.parse(raw); } catch { data = { message: raw.slice(0, 400) }; }
+
   if (!response.ok) {
-    const msg = data?.error?.message || data?.message || data?.error || ("HTTP " + response.status);
-    throw new Error(String(msg).slice(0, 400));
-  }
-  return data;
-}
-
-async function waitForVideo(videoId) {
-  for (let i = 0; i < 120; i++) {
-    await sleep(5000);
-    const query = new URLSearchParams({ video_id: videoId, model_name: MODEL });
-    const job = await api("/agnesapi?" + query.toString());
-    const status = String(job.status || "").toLowerCase();
-    if (status === "completed" || status === "complete") {
-      if (!job.url) throw new Error("動画は完成しましたが、ダウンロードURLがありません。");
-      return job.url;
-    }
-    if (status === "failed" || status === "error" || status === "cancelled") {
-      throw new Error(job.error?.message || job.message || "動画生成に失敗しました。");
-    }
-  }
-  throw new Error("生成に時間がかかっています。時間をおいて状態を確認してください。");
-}
-
-async function generate({ prompt, imageUrl, interaction }) {
-  if (!AGNES_API_KEY) throw new Error("Agnes AIのAPIキーが設定されていません。");
-  if (!AGNES_ALLOW_GENERATION) {
-    throw new Error("動画生成は安全のため停止中です。Agnes AIの料金・無料枠・利用条件を保護者の方と確認してから設定してください。");
+    const detail = (await response.text()).slice(0, 500);
+    throw new Error("Pollinations APIエラー (" + response.status + "): " + detail);
   }
 
-  await interaction.editReply("🎬 Agnes AIに動画生成を依頼しています。無料枠や利用上限はアカウント条件によって異なります…");
+  const contentType = response.headers.get("content-type") || "";
+  if (!contentType.includes("video") && !contentType.includes("octet-stream")) {
+    throw new Error("動画ファイルではない応答が返りました。モデル設定を確認してください。");
+  }
 
-  const body = {
-    model: MODEL,
-    prompt,
-    mode: imageUrl ? "img2video" : "text",
-    seconds: DURATION_SECONDS,
-    size: "720P",
-    aspect_ratio: "16:9",
-  };
-  if (imageUrl) body.first_frame = imageUrl;
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (!buffer.length) throw new Error("動画データが空でした。");
+  if (buffer.length > MAX_DISCORD_UPLOAD) {
+    throw new Error("動画は生成されましたが、Discordへの添付上限（このBotの設定では8MB）を超えました。短い動画や軽いモデルで試してください。");
+  }
 
-  const created = await api("/v1/videos", {
-    method: "POST",
-    headers: { "Idempotency-Key": require("node:crypto").randomUUID() },
-    body: JSON.stringify(body),
+  await interaction.editReply({
+    content: "✅ Pollinations AIの動画が完成したよ！",
+    files: [new AttachmentBuilder(buffer, { name: "pollinations-video.mp4" })],
   });
-  const videoId = created.video_id;
-  if (!videoId) throw new Error("Agnes AIからvideo_idが返りませんでした。");
-  const videoUrl = await waitForVideo(videoId);
-
-  const videoResponse = await fetch(videoUrl, { signal: AbortSignal.timeout(120000) });
-  if (!videoResponse.ok) throw new Error("完成した動画をダウンロードできませんでした。");
-  const buffer = Buffer.from(await videoResponse.arrayBuffer());
-
-  if (buffer.length <= MAX_DISCORD_UPLOAD) {
-    await interaction.editReply({
-      content: "✅ 動画が完成したよ！（5秒・720P）",
-      files: [new AttachmentBuilder(buffer, { name: "agnes-ai-video.mp4" })],
-    });
-  } else {
-    await interaction.editReply("✅ 動画が完成したよ！（ファイルが大きいためリンクで送るね）\n" + videoUrl);
-  }
 }
 
 client.on(Events.InteractionCreate, async interaction => {
@@ -116,7 +79,7 @@ client.on(Events.InteractionCreate, async interaction => {
   if (interaction.commandName === "help") {
     return interaction.reply({
       ephemeral: true,
-      content: "**AI動画Botの使い方**\n/video prompt:作りたい動画 — 文章から動画\n/image photo:写真 prompt:動き — 写真から動画\n/status — Botと接続状態\n\n動画エンジンはAgnes AIです。無料・無制限を保証するものではありません。"
+      content: "**AI動画Botの使い方**\n/video prompt:作りたい動画 — 文章から動画\n/image photo:写真 prompt:動き — 写真から動画\n/status — Botと接続状態\n\n動画エンジン: Pollinations AI。利用枠・料金はアカウントと選択モデルによって異なります。"
     });
   }
 
@@ -124,9 +87,10 @@ client.on(Events.InteractionCreate, async interaction => {
     return interaction.reply({
       ephemeral: true,
       content: "Discord Bot: " + (client.isReady() ? "オンライン ✅" : "起動中") +
-        "\n動画エンジン: Agnes AI" +
-        "\nAPIキー: " + (AGNES_API_KEY ? "設定あり" : "未設定") +
-        "\n動画生成: " + (AGNES_ALLOW_GENERATION ? "許可設定あり" : "安全のため停止中")
+        "\n動画エンジン: Pollinations AI" +
+        "\nAPIキー: " + (POLLINATIONS_API_KEY ? "設定あり" : "未設定") +
+        "\n生成: " + (POLLINATIONS_ALLOW_GENERATION ? "有効" : "安全のため停止中") +
+        "\nモデル: " + MODEL
     });
   }
 
@@ -148,9 +112,9 @@ client.on(Events.InteractionCreate, async interaction => {
 
     await interaction.deferReply({ ephemeral: true });
     try {
-      await generate({ prompt, imageUrl, interaction });
+      await generateVideo({ prompt, imageUrl, interaction });
     } catch (error) {
-      console.error("Agnes AI generation failed:", error);
+      console.error("Pollinations video generation failed:", error);
       await interaction.editReply("❌ 生成できませんでした。\n" + error.message);
     }
   }
@@ -162,8 +126,9 @@ const server = http.createServer((req, res) => {
     return res.end(JSON.stringify({
       ok: true,
       bot: client.isReady(),
-      generationEngine: "agnes-ai",
-      generationEnabled: AGNES_ALLOW_GENERATION
+      generationEngine: "pollinations",
+      generationEnabled: POLLINATIONS_ALLOW_GENERATION,
+      apiKeyConfigured: Boolean(POLLINATIONS_API_KEY)
     }));
   }
   res.writeHead(404);
