@@ -156,9 +156,17 @@ server.listen(PORT, "0.0.0.0", () => console.log("Health server listening on " +
     console.error("DISCORD_TOKEN is not set; health server remains available.");
     return;
   }
-  const rest = new REST({ version: "10" }).setToken(TOKEN);
-  await rest.put(Routes.applicationCommands(CLIENT_ID), { body: commands });
+  // Log in first so a command-registration permission error cannot keep the bot offline.
   await client.login(TOKEN);
+  console.log("Discord login requested successfully.");
+
+  const rest = new REST({ version: "10" }).setToken(TOKEN);
+  try {
+    await rest.put(Routes.applicationCommands(CLIENT_ID), { body: commands });
+    console.log("Slash commands registered successfully.");
+  } catch (error) {
+    console.error("Slash command registration failed (bot remains online):", error);
+  }
 })().catch(err => console.error("Discord startup failed:", err));
 
 process.on("SIGTERM", () => {
