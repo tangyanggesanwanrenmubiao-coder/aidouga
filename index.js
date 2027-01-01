@@ -163,9 +163,17 @@ server.listen(PORT, "0.0.0.0", () => console.log("Health server listening on " +
   client.on("shardError", err => console.error("Discord gateway shard error:", err));
   client.on("shardReady", id => console.log("Discord shard ready:", id));
   client.on("shardReconnecting", id => console.warn("Discord shard reconnecting:", id));
+  client.on("shardDisconnect", (event, id) => console.warn("Discord shard disconnected:", id, "code:", event?.code));
+  client.on("shardResume", (id, replayed) => console.log("Discord shard resumed:", id, "replayed:", replayed));
+  client.on("warn", message => console.warn("Discord warning:", String(message).slice(0, 300)));
   // Skip the REST preflight: Discord edge rate limits can return Cloudflare 429
   // even when the bot token is valid. Let discord.js authenticate through Gateway.
+  const loginWatchdog = setTimeout(() => {
+    if (!client.isReady()) console.error("Discord Gateway is still connecting after 20 seconds; websocket status:", client.ws.status);
+  }, 20000);
+  loginWatchdog.unref?.();
   await client.login(TOKEN);
+  clearTimeout(loginWatchdog);
   console.log("Discord login requested successfully.");
 
   const rest = new REST({ version: "10" }).setToken(TOKEN);
