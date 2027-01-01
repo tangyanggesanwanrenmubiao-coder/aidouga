@@ -170,7 +170,8 @@ server.listen(PORT, "0.0.0.0", () => console.log("Health server listening on " +
       signal: AbortSignal.timeout(10000),
     });
     console.log("Discord REST gateway probe HTTP status:", probe.status);
-    await probe.body?.cancel();
+    // Do not await response-body cancellation here; proceed directly to Gateway login.
+    probe.body?.cancel().catch(() => {});
   } catch (probeError) {
     console.error("Discord REST gateway probe failed:", probeError?.name || "unknown error");
   }
@@ -184,6 +185,7 @@ server.listen(PORT, "0.0.0.0", () => console.log("Health server listening on " +
   client.on("warn", message => console.warn("Discord warning:", String(message).slice(0, 300)));
   // Skip the REST preflight: Discord edge rate limits can return Cloudflare 429
   // even when the bot token is valid. Let discord.js authenticate through Gateway.
+  console.log("Starting Discord Gateway login now.");
   const loginWatchdog = setTimeout(() => {
     if (!client.isReady()) console.error("Discord Gateway is still connecting after 20 seconds; websocket status:", client.ws.status);
   }, 20000);
