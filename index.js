@@ -163,18 +163,7 @@ server.listen(PORT, "0.0.0.0", () => console.log("Health server listening on " +
   }
   // Log in first so a command-registration permission error cannot keep the bot offline.
   console.log("Attempting Discord login; token is present.");
-  // One bounded, redacted connectivity/authentication check before Gateway login.
-  try {
-    const probe = await fetch("https://discord.com/api/v10/gateway/bot", {
-      headers: { Authorization: "Bot " + TOKEN.trim() },
-      signal: AbortSignal.timeout(10000),
-    });
-    console.log("Discord REST gateway probe HTTP status:", probe.status);
-    // Do not await response-body cancellation here; proceed directly to Gateway login.
-    probe.body?.cancel().catch(() => {});
-  } catch (probeError) {
-    console.error("Discord REST gateway probe failed:", probeError?.name || "unknown error");
-  }
+  // Do not make an HTTP REST probe before Gateway login. Connect directly.
   // Never log Discord debug output because it can contain token fragments.
   client.on("error", err => console.error("Discord client error:", err));
   client.on("shardError", err => console.error("Discord gateway shard error:", err));
@@ -183,15 +172,42 @@ server.listen(PORT, "0.0.0.0", () => console.log("Health server listening on " +
   client.on("shardDisconnect", (event, id) => console.warn("Discord shard disconnected:", id, "code:", event?.code));
   client.on("shardResume", (id, replayed) => console.log("Discord shard resumed:", id, "replayed:", replayed));
   client.on("warn", message => console.warn("Discord warning:", String(message).slice(0, 300)));
-  // Skip the REST preflight: Discord edge rate limits can return Cloudflare 429
-  // even when the bot token is valid. Let discord.js authenticate through Gateway.
+  // Connect directly to the Gateway and record only safe state indicators.
   console.log("Starting Discord Gateway login now.");
-  const loginWatchdog = setTimeout(() => {
-    if (!client.isReady()) console.error("Discord Gateway is still connecting after 20 seconds; websocket status:", client.ws.status);
-  }, 20000);
-  loginWatchdog.unref?.();
+  const gatewayDiagnostics = setInterval(() => {
+    const shard = client.ws.shards?.get(0);
+    const connection = shard?.connection;
+    console.log("Gateway diagnostic:", JSON.stringify({
+      clientReady: client.isReady(),
+      managerStatus: client.ws.status,
+      shardStatus: shard?.status ?? null,
+      socketReadyState: connection?.readyState ?? null,
+      ping: shard?.ping ?? null,
+      heartbeatAck: shard?.heartbeatAck ?? null,
+      sequenceReceived: shard?.sequence != null,
+      sessionPresent: Boolean(shard?.sessionId)
+    }));
+    if (client.isReady()) clearInterval(gatewayDiagnostics);
+  }, 5000);
+  gatewayDiagnostics.unref?.();
+
+  // Categorize selected discord.js debug messages; never print raw debug text.
+  client.on("debug", message => {
+    const m = String(message);
+    if (/WebSocket opened/i.test(m)) console.log("Gateway event: WebSocket opened.");
+    else if (/Hello received/i.test(m)) console.log("Gateway event: HELLO received.");
+    else if (/heartbeat acknowledged/i.test(m)) console.log("Gateway event: heartbeat acknowledged.");
+    else if (/identif(y|ying)/i.test(m)) console.log("Gateway event: IDENTIFY stage.");
+    else if (/Dispatching.*READY|READY.*dispatch/i.test(m)) console.log("Gateway event: READY dispatch.");
+    else if (/WebSocket closing|WebSocket closed/i.test(m)) console.warn("Gateway event: WebSocket closing/closed.");
+  });
+
+  const loginTimeout = setTimeout(() => {
+    if (!client.isReady()) console.error("Discord Gateway login has not completed after 60 seconds.");
+  }, 60000);
+  loginTimeout.unref?.();
   await client.login(TOKEN);
-  clearTimeout(loginWatchdog);
+  clearTimeout(loginTimeout);
   console.log("Discord login requested successfully.");
 
   const rest = new REST({ version: "10" }).setToken(TOKEN);
