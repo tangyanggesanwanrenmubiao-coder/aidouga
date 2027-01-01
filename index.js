@@ -158,8 +158,26 @@ server.listen(PORT, "0.0.0.0", () => console.log("Health server listening on " +
   }
   // Log in first so a command-registration permission error cannot keep the bot offline.
   console.log("Attempting Discord login; token is present.");
+  client.on("debug", message => console.log("Discord debug:", message));
   client.on("error", err => console.error("Discord client error:", err));
   client.on("shardError", err => console.error("Discord gateway shard error:", err));
+  client.on("shardReady", id => console.log("Discord shard ready:", id));
+  client.on("shardReconnecting", id => console.warn("Discord shard reconnecting:", id));
+  try {
+    const check = await fetch("https://discord.com/api/v10/users/@me", {
+      headers: { Authorization: "Bot " + TOKEN },
+      signal: AbortSignal.timeout(12000),
+    });
+    console.log("Discord token preflight HTTP status:", check.status);
+    if (!check.ok) {
+      console.error("Discord token preflight failed:", (await check.text()).slice(0, 300));
+    } else {
+      const identity = await check.json();
+      console.log("Discord token accepted for bot:", identity.username);
+    }
+  } catch (error) {
+    console.error("Discord token preflight network error:", error.name, error.message);
+  }
   await client.login(TOKEN);
   console.log("Discord login requested successfully.");
 
