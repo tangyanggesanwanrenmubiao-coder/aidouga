@@ -157,6 +157,9 @@ server.listen(PORT, "0.0.0.0", () => console.log("Health server listening on " +
     return;
   }
   // Log in first so a command-registration permission error cannot keep the bot offline.
+  console.log("Attempting Discord login; token is present.");
+  client.on("error", err => console.error("Discord client error:", err));
+  client.on("shardError", err => console.error("Discord gateway shard error:", err));
   await client.login(TOKEN);
   console.log("Discord login requested successfully.");
 
