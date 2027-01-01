@@ -163,6 +163,17 @@ server.listen(PORT, "0.0.0.0", () => console.log("Health server listening on " +
   }
   // Log in first so a command-registration permission error cannot keep the bot offline.
   console.log("Attempting Discord login; token is present.");
+  // One bounded, redacted connectivity/authentication check before Gateway login.
+  try {
+    const probe = await fetch("https://discord.com/api/v10/gateway/bot", {
+      headers: { Authorization: "Bot " + TOKEN.trim() },
+      signal: AbortSignal.timeout(10000),
+    });
+    console.log("Discord REST gateway probe HTTP status:", probe.status);
+    await probe.body?.cancel();
+  } catch (probeError) {
+    console.error("Discord REST gateway probe failed:", probeError?.name || "unknown error");
+  }
   // Never log Discord debug output because it can contain token fragments.
   client.on("error", err => console.error("Discord client error:", err));
   client.on("shardError", err => console.error("Discord gateway shard error:", err));
