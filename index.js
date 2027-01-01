@@ -38,6 +38,11 @@ const commands = [
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 client.once(Events.ClientReady, c => console.log("Logged in as " + c.user.tag));
+client.on("raw", packet => {
+  if (packet?.t === "READY") console.log("Discord READY packet received.");
+  else if (packet?.t === "RESUMED") console.log("Discord RESUMED packet received.");
+});
+client.on("shardReady", id => console.log("Discord shard ready:", id));
 
 async function generateVideo({ prompt, imageUrl, interaction }) {
   if (!POLLINATIONS_API_KEY) {
